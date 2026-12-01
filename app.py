@@ -11,6 +11,7 @@ st.set_page_config(page_title="儲蓄與漏財診斷", page_icon="💰", layout=
 # --- 預設設定 ---
 DEFAULT_INCOME = 33500.0
 DEFAULT_TARGET_SAVINGS = 4500.0
+FIXED_BILLS_TOTAL = 20819.33
 
 HIGH_RISK_CATS = ["假日飲食", "同事晚飯", "啤酒小食"]
 
@@ -18,6 +19,8 @@ FIXED_BILLS = [
     ("家用", 20000.0, "銀行轉帳", "每月家用"),
     ("電話費", 293.0, "信用卡", "電話月費"),
     ("上網費", 176.0, "信用卡", "寬頻月費"),
+    ("AIA 保險", 330.33, "信用卡", "每月保費"),
+    ("HKT 附加費", 20.0, "信用卡", "HKT 自動轉賬"),
 ]
 
 BUS_PRESETS = [
@@ -36,14 +39,22 @@ FLOAT_CATS = [
 PAYMENT_METHODS = ["八達通", "信用卡", "AlipayHK", "PayMe/FPS", "現金", "銀行轉帳"]
 
 
-# --- Apps Script API 連線 ---
+# --- Apps Script API 連線（含 API_TOKEN 驗證） ---
 def get_gas_url():
     return st.secrets["GAS_URL"].strip()
 
 
+def get_api_token():
+    return st.secrets["API_TOKEN"].strip()
+
+
 @st.cache_data(ttl=60)
 def load_data():
-    resp = requests.get(get_gas_url(), timeout=20)
+    resp = requests.get(
+        get_gas_url(),
+        params={"token": get_api_token()},
+        timeout=20
+    )
     if resp.status_code != 200:
         raise RuntimeError(f"HTTP 狀態碼錯誤：{resp.status_code}")
     try:
@@ -59,20 +70,24 @@ def load_data():
 
 
 def append_rows(rows):
-    resp = requests.post(get_gas_url(), json={"action": "append", "rows": rows}, timeout=20)
+    resp = requests.post(
+        get_gas_url(),
+        params={"token": get_api_token()},
+        json={"action": "append", "token": get_api_token(), "rows": rows},
+        timeout=20
+    )
     resp.raise_for_status()
-    result = resp.json()
-    if result.get("status") != "ok":
-        raise RuntimeError(result.get("message", "Apps Script 新增資料失敗"))
     st.cache_data.clear()
 
 
 def delete_row(row_index):
-    resp = requests.post(get_gas_url(), json={"action": "delete", "row_index": int(row_index)}, timeout=20)
+    resp = requests.post(
+        get_gas_url(),
+        params={"token": get_api_token()},
+        json={"action": "delete", "token": get_api_token(), "row_index": int(row_index)},
+        timeout=20
+    )
     resp.raise_for_status()
-    result = resp.json()
-    if result.get("status") != "ok":
-        raise RuntimeError(result.get("message", "Apps Script 刪除資料失敗"))
     st.cache_data.clear()
 
 
@@ -112,8 +127,8 @@ def generate_excel_report(selected_month, monthly_income, target_savings, total_
         {"項目": "報告月份", "數值": selected_month},
         {"項目": "設定月入 (HK$)", "數值": monthly_income},
         {"項目": "目標儲蓄 (HK$)", "數值": target_savings},
-        {"項目": "本月總支出 (HK$)", "數值": round(total_spent, 1)},
-        {"項目": "本月預計結餘 (HK$)", "數值": round(projected_savings, 1)},
+        {"項目": "本月總支出 (HK$)", "數值": round(total_spent, 2)},
+        {"項目": "本月預計結餘 (HK$)", "數值": round(projected_savings, 2)},
         {"項目": "實際儲蓄率 (%)", "數值": round(savings_rate, 1)},
     ])
 
@@ -146,9 +161,9 @@ def generate_html_report(selected_month, monthly_income, target_savings, total_s
         <tr style="background:{row_bg};">
             <td>{r['分類']}</td>
             <td style="text-align:center;">{int(r['次數'])}</td>
-            <td style="text-align:right;">${r['已花']:,.1f}</td>
-            <td style="text-align:right;">${r['預算']:,.0f}</td>
-            <td style="text-align:right;">${r['剩餘']:,.1f}</td>
+            <td style="text-align:right;">${r['已花']:,.2f}</td>
+            <td style="text-align:right;">${r['預算']:,.2f}</td>
+            <td style="text-align:right;">${r['剩餘']:,.2f}</td>
             <td style="text-align:center;">{r['使用率(%)']}%</td>
             <td style="text-align:center;">{r['狀態']}</td>
         </tr>"""
@@ -160,7 +175,7 @@ def generate_html_report(selected_month, monthly_income, target_savings, total_s
             <td>{r['Date']}</td>
             <td>{r['Category']}</td>
             <td>{r['Payment']}</td>
-            <td style="text-align:right;">${r['Amount']:,.1f}</td>
+            <td style="text-align:right;">${r['Amount']:,.2f}</td>
             <td>{r['Note']}</td>
         </tr>"""
 
@@ -193,7 +208,7 @@ def generate_html_report(selected_month, monthly_income, target_savings, total_s
     <div class="kpi"><div class="kpi-label">三大高危項目合計</div><div class="kpi-val">${hr_spent:,.0f}</div></div>
   </div>
 
-  <h2>一、12 項開支預算對比</h2>
+  <h2>一、開支預算對比</h2>
   <table>
     <thead>
       <tr><th>分類</th><th style="text-align:center;">次數</th><th style="text-align:right;">已花</th><th style="text-align:right;">預算</th><th style="text-align:right;">剩餘</th><th style="text-align:center;">使用率</th><th style="text-align:center;">狀態</th></tr>
@@ -244,22 +259,22 @@ tab1, tab2, tab3, tab4 = st.tabs(["⚡ 極速記帳", "🚨 漏財診斷", "📄
 
 # ==================== TAB 1: 極速記帳 ====================
 with tab1:
-    st.subheader("1️⃣ 每月固定帳單 ($20,469)")
+    st.subheader(f"1️⃣ 每月固定帳單 (${FIXED_BILLS_TOTAL:,.2f})")
     already_imported = False
     if not df_tx.empty:
         already_imported = ((df_tx["YearMonth"] == current_ym) & (df_tx["Category"] == "家用")).any()
 
     if already_imported:
-        st.success(f"✅ {current_ym} 固定帳單（家用、電話、上網）已匯入。")
+        st.success(f"✅ {current_ym} 固定帳單（家用、電話、上網、AIA、HKT）已匯入。")
     else:
-        if st.button("📅 一鍵匯入本月固定帳單（家用+電話+上網 = $20,469）", type="primary", use_container_width=True):
+        if st.button(f"📅 一鍵匯入本月 5 項固定帳單 (${FIXED_BILLS_TOTAL:,.2f})", type="primary", use_container_width=True):
             today_str = str(date.today())
             rows_to_add = [
                 [today_str, "支出", cat, "固定開支", pay, amt, note]
                 for cat, amt, pay, note in FIXED_BILLS
             ]
             append_rows(rows_to_add)
-            st.toast("已匯入 3 筆本月固定帳單！", icon="✅")
+            st.toast("已匯入 5 筆本月固定帳單！", icon="✅")
             st.rerun()
 
     st.divider()
@@ -281,7 +296,7 @@ with tab1:
             tx_date = st.date_input("日期", value=date.today())
             category = st.selectbox("分類", FLOAT_CATS)
         with c2:
-            amount = st.number_input("金額 (HK$)", min_value=0.0, step=10.0, format="%.1f")
+            amount = st.number_input("金額 (HK$)", min_value=0.0, step=10.0, format="%.2f")
             payment = st.selectbox("付款方式", PAYMENT_METHODS)
 
         note = st.text_input("備註（例：譚仔、7-11買啤酒、收工搭的士）")
@@ -293,7 +308,7 @@ with tab1:
             else:
                 tag = "重點監控" if category in HIGH_RISK_CATS else ("彈性" if category == "的士" else "必要")
                 append_rows([[str(tx_date), "支出", category, tag, payment, float(amount), note]])
-                st.success(f"已記錄：{category} HK${amount:,.1f}（{tag}）")
+                st.success(f"已記錄：{category} HK${amount:,.2f}（{tag}）")
                 st.rerun()
 
 # ==================== TAB 2: 漏財診斷 ====================
@@ -314,8 +329,9 @@ with tab2:
         days_in_month = calendar.monthrange(y, m)[1]
         days_left = max(1, days_in_month - today.day + 1) if (y == today.year and m == today.month) else 1
 
-        fixed_spent = mdf[mdf["Category"].isin(["家用", "電話費", "上網費"])]["Amount"].sum()
-        effective_total_spent = total_spent + max(0.0, 20469.0 - fixed_spent)
+        fixed_cats = [x[0] for x in FIXED_BILLS]
+        fixed_spent = mdf[mdf["Category"].isin(fixed_cats)]["Amount"].sum()
+        effective_total_spent = total_spent + max(0.0, FIXED_BILLS_TOTAL - fixed_spent)
         remaining_allowable = max(0.0, max_spend_allowed - effective_total_spent)
         safe_daily = remaining_allowable / days_left
 
@@ -365,11 +381,11 @@ with tab2:
 
         st.divider()
 
-        st.subheader("📊 12 項開支預算狀態")
+        st.subheader("📊 開支預算狀態")
         comp_df = build_budget_comparison(mdf, df_budget)
         st.dataframe(comp_df, hide_index=True, use_container_width=True)
 
-        float_mdf = mdf[~mdf["Category"].isin(["家用", "電話費", "上網費"])]
+        float_mdf = mdf[~mdf["Category"].isin(fixed_cats)]
         if not float_mdf.empty:
             c_left, c_right = st.columns(2)
             with c_left:
@@ -433,10 +449,10 @@ with tab3:
 
         summary_text = f"""【{rep_month} 個人收支月結報告】
 • 設定月入：HK${monthly_income:,.0f}
-• 本月支出：HK${rep_total:,.1f}（共 {len(rep_mdf)} 筆）
-• 預計結餘：HK${rep_savings:,.1f}（儲蓄率 {rep_rate:.1f}%）
+• 本月支出：HK${rep_total:,.2f}（共 {len(rep_mdf)} 筆）
+• 預計結餘：HK${rep_savings:,.2f}（儲蓄率 {rep_rate:.1f}%）
 • 儲蓄目標：HK${target_savings:,.0f}（{'✅ 達標' if rep_savings >= target_savings else '⚠️ 未達標'}）
-• 三大高危項目合計（假日飲食/同事晚飯/啤酒小食）：HK${hr_sum:,.1f}
+• 三大高危項目合計（假日飲食/同事晚飯/啤酒小食）：HK${hr_sum:,.2f}
 • 本月超支分類：{', '.join(over_cats) if over_cats else '無（全部在預算內）'}"""
 
         st.code(summary_text, language=None)

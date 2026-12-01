@@ -27,13 +27,14 @@ Web App 對外可呼叫，但每個請求都必須附帶 URL query 的 `token`�
 
 ## 3. 設定 Streamlit Secret
 
-在 Streamlit app 的部署平台設定 Secret：
+在 Streamlit app 的部署平台設定以下兩個 Secret：
 
 ```toml
-GAS_URL = "https://script.google.com/macros/s/你的部署ID/exec?token=你的API_TOKEN"
+GAS_URL = "https://script.google.com/macros/s/你的部署ID/exec"
+API_TOKEN = "與 Apps Script 指令碼屬性相同的長隨機密碼"
 ```
 
-此 app 透過 `st.secrets["GAS_URL"]` 取得端點。不要將含 token 的完整網址寫入 GitHub、公開 issue 或程式碼。更新 Secret 後重新啟動或重新部署 app。
+此 app 透過 `st.secrets["GAS_URL"]` 取得端點，並以 `st.secrets["API_TOKEN"]` 作為請求驗證 token，隨請求送出。不要把 token 或完整請求網址寫入 GitHub、公開 issue 或程式碼。更新 Secret 後重新啟動或重新部署 app。
 
 ## API 動作
 
