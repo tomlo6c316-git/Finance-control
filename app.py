@@ -1,9 +1,9 @@
 import io
 import calendar
 from datetime import date
+import requests
 import streamlit as st
 import pandas as pd
-import gspread
 import plotly.express as px
 
 st.set_page_config(page_title="儲蓄與漏財診斷", page_icon="💰", layout="centered")
@@ -36,42 +36,37 @@ FLOAT_CATS = [
 PAYMENT_METHODS = ["八達通", "信用卡", "AlipayHK", "PayMe/FPS", "現金", "銀行轉帳"]
 
 
-# --- Google Sheets 連線 ---
-@st.cache_resource
-def get_gsheet_client():
-    creds = dict(st.secrets["gcp_service_account"])
-    return gspread.service_account_from_dict(creds)
-
-
-def get_sheet():
-    client = get_gsheet_client()
-    return client.open_by_key(st.secrets["SHEET_ID"])
+# --- Apps Script API 連線 ---
+def get_gas_url():
+    return st.secrets["GAS_URL"].strip()
 
 
 @st.cache_data(ttl=60)
 def load_data():
-    sheet = get_sheet()
-    tx_ws = sheet.worksheet("Transactions")
-    tx_records = tx_ws.get_all_records()
-    df_tx = pd.DataFrame(tx_records)
-    if not df_tx.empty:
-        df_tx["SheetRow"] = range(2, len(df_tx) + 2)
+    resp = requests.get(get_gas_url(), timeout=20)
+    if resp.status_code != 200:
+        raise RuntimeError(f"HTTP 狀態碼錯誤：{resp.status_code}")
+    try:
+        data = resp.json()
+    except Exception:
+        raise RuntimeError("回傳內容不是 JSON，請確認 Apps Script 部署時『誰可以存取』已設為『所有人』，且網址以 /exec 結尾。")
+    if data.get("status") != "ok":
+        raise RuntimeError(data.get("message", "Apps Script 回傳錯誤"))
 
-    budget_ws = sheet.worksheet("Budget")
-    budget_records = budget_ws.get_all_records()
-    df_budget = pd.DataFrame(budget_records)
+    df_tx = pd.DataFrame(data.get("transactions", []))
+    df_budget = pd.DataFrame(data.get("budget", []))
     return df_tx, df_budget
 
 
 def append_rows(rows):
-    sheet = get_sheet()
-    sheet.worksheet("Transactions").append_rows(rows, value_input_option="USER_ENTERED")
+    resp = requests.post(get_gas_url(), json={"action": "append", "rows": rows}, timeout=20)
+    resp.raise_for_status()
     st.cache_data.clear()
 
 
 def delete_row(row_index):
-    sheet = get_sheet()
-    sheet.worksheet("Transactions").delete_rows(int(row_index))
+    resp = requests.post(get_gas_url(), json={"action": "delete", "row_index": int(row_index)}, timeout=20)
+    resp.raise_for_status()
     st.cache_data.clear()
 
 
@@ -229,12 +224,11 @@ st.title("💰 個人儲蓄與漏財診斷")
 try:
     df_tx, df_budget = load_data()
 except Exception as e:
-    st.error(f"無法連接 Google Sheets，請檢查 Secrets 與試算表共用權限：{e}")
+    st.error(f"無法連接 Apps Script：{e}")
     st.stop()
 
 current_ym = date.today().strftime("%Y-%m")
 
-# 資料前處理
 if not df_tx.empty:
     df_tx["Date_dt"] = pd.to_datetime(df_tx["Date"], errors="coerce")
     df_tx["Amount"] = pd.to_numeric(df_tx["Amount"], errors="coerce").fillna(0.0)
@@ -399,7 +393,6 @@ with tab3:
         rep_savings = monthly_income - rep_total
         rep_rate = (rep_savings / monthly_income * 100) if monthly_income > 0 else 0
 
-        # 下載按鈕區
         col_dl1, col_dl2 = st.columns(2)
         with col_dl1:
             excel_bytes = generate_excel_report(

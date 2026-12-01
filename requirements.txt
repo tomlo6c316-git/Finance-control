@@ -1,6 +1,5 @@
 streamlit
-gspread
-google-auth
+requests
 pandas
 plotly
 openpyxl
