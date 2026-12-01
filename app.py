@@ -61,12 +61,18 @@ def load_data():
 def append_rows(rows):
     resp = requests.post(get_gas_url(), json={"action": "append", "rows": rows}, timeout=20)
     resp.raise_for_status()
+    result = resp.json()
+    if result.get("status") != "ok":
+        raise RuntimeError(result.get("message", "Apps Script 新增資料失敗"))
     st.cache_data.clear()
 
 
 def delete_row(row_index):
     resp = requests.post(get_gas_url(), json={"action": "delete", "row_index": int(row_index)}, timeout=20)
     resp.raise_for_status()
+    result = resp.json()
+    if result.get("status") != "ok":
+        raise RuntimeError(result.get("message", "Apps Script 刪除資料失敗"))
     st.cache_data.clear()
 
 
