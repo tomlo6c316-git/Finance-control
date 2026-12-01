@@ -11,7 +11,7 @@ st.set_page_config(page_title="儲蓄與漏財診斷", page_icon="💰", layout=
 # --- 預設設定 ---
 DEFAULT_INCOME = 33500.0
 DEFAULT_TARGET_SAVINGS = 4500.0
-FIXED_BILLS_TOTAL = 20819.33
+FIXED_BILLS_TOTAL = 22819.33
 
 FIXED_BILLS = [
     ("家用", 20000.0, "銀行轉帳", "每月家用"),
